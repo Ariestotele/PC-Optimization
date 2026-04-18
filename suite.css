@@ -1,0 +1,158 @@
+// shared/debug-logger.js — floating debug console.
+// Usage: include this script on any page, then call:
+//   window.__dlog('message', optionalData)
+// All uncaught errors and console.log/warn/error are captured automatically.
+(function() {
+'use strict';
+if (window.__dlogInit) return;
+window.__dlogInit = true;
+
+const MAX_ENTRIES = 500;
+const entries = []; // { t, level, msg }
+let visible = false;
+
+// ---------- UI ----------
+const btn = document.createElement('button');
+btn.textContent = '🐞 Debug';
+btn.style.cssText = `
+  position: fixed; right: 12px; bottom: 12px; z-index: 99999;
+  background: #1d2127; color: #e8e6e1;
+  border: 1px solid #2f3542; border-radius: 4px;
+  padding: 6px 10px; font: 11px 'JetBrains Mono', monospace;
+  letter-spacing: 0.04em; cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+`;
+btn.onclick = () => toggle();
+
+const panel = document.createElement('div');
+panel.style.cssText = `
+  position: fixed; right: 12px; bottom: 48px; z-index: 99999;
+  width: 520px; max-width: calc(100vw - 24px);
+  height: 420px; max-height: 70vh;
+  background: #0b0d10; color: #e8e6e1;
+  border: 1px solid #2f3542; border-radius: 6px;
+  display: none; flex-direction: column;
+  font: 11px 'JetBrains Mono', monospace;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+`;
+const header = document.createElement('div');
+header.style.cssText = `
+  display:flex; align-items:center; gap:8px;
+  padding: 8px 10px; border-bottom: 1px solid #252a32;
+  background: #111418; border-radius: 6px 6px 0 0;
+`;
+header.innerHTML = `
+  <span style="color:#d97757;">●</span>
+  <span style="color:#e8e6e1; font-weight:600;">DEBUG</span>
+  <span id="__dlog-page" style="color:#7a7974;"></span>
+  <span style="flex:1;"></span>
+  <button id="__dlog-copy" style="background:#d97757; color:#1a0d08; border:none; padding:4px 10px; border-radius:3px; font:10px 'JetBrains Mono', monospace; cursor:pointer; font-weight:600;">COPY</button>
+  <button id="__dlog-clear" style="background:transparent; color:#b6b4ae; border:1px solid #2f3542; padding:4px 8px; border-radius:3px; font:10px 'JetBrains Mono', monospace; cursor:pointer;">CLEAR</button>
+  <button id="__dlog-close" style="background:transparent; color:#b6b4ae; border:none; padding:4px 8px; font:14px monospace; cursor:pointer;">×</button>
+`;
+const body = document.createElement('div');
+body.id = '__dlog-body';
+body.style.cssText = `
+  flex:1; overflow-y:auto; padding: 8px 10px;
+  background: #0b0d10;
+  font-size: 11px; line-height: 1.5;
+`;
+panel.appendChild(header);
+panel.appendChild(body);
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.body.appendChild(btn);
+  document.body.appendChild(panel);
+  panel.querySelector('#__dlog-page').textContent = '· ' + (document.title || location.pathname.split('/').pop());
+  panel.querySelector('#__dlog-close').onclick = () => toggle(false);
+  panel.querySelector('#__dlog-clear').onclick = () => { entries.length = 0; render(); };
+  panel.querySelector('#__dlog-copy').onclick = copyAll;
+});
+
+function toggle(force) {
+  visible = (force === undefined) ? !visible : force;
+  panel.style.display = visible ? 'flex' : 'none';
+  if (visible) render();
+}
+
+function add(level, args) {
+  const t = new Date();
+  const ts = t.toTimeString().slice(0,8) + '.' + String(t.getMilliseconds()).padStart(3,'0');
+  const msg = args.map(a => {
+    if (a instanceof Error) return a.message + '\n' + (a.stack || '');
+    if (typeof a === 'object') try { return JSON.stringify(a); } catch { return String(a); }
+    return String(a);
+  }).join(' ');
+  entries.push({ t: ts, level, msg });
+  if (entries.length > MAX_ENTRIES) entries.shift();
+  if (visible) render();
+  // pulse the button
+  btn.style.boxShadow = `0 0 0 2px ${levelColor(level)}, 0 4px 16px rgba(0,0,0,0.4)`;
+  clearTimeout(btn.__p);
+  btn.__p = setTimeout(() => btn.style.boxShadow = '0 4px 16px rgba(0,0,0,0.4)', 350);
+}
+
+function levelColor(level) {
+  return { error: '#c9665a', warn: '#d4a24a', info: '#6b8fa8', log: '#7a7974', debug: '#a88fc9' }[level] || '#7a7974';
+}
+
+function render() {
+  body.innerHTML = entries.map(e => `
+    <div style="display:grid; grid-template-columns: 92px 48px 1fr; gap:8px; padding: 2px 0; border-bottom: 1px dotted #1a1d22;">
+      <span style="color:#4a4a47;">${e.t}</span>
+      <span style="color:${levelColor(e.level)}; text-transform:uppercase; font-weight:500;">${e.level}</span>
+      <span style="color:#e8e6e1; white-space:pre-wrap; word-break:break-word;">${escape(e.msg)}</span>
+    </div>
+  `).join('');
+  body.scrollTop = body.scrollHeight;
+}
+function escape(s) { return s.replace(/[<>&]/g, c => ({ '<':'&lt;','>':'&gt;','&':'&amp;' })[c]); }
+
+async function copyAll() {
+  const page = document.title || location.pathname.split('/').pop();
+  const header = `=== ${page} · ${new Date().toISOString()} ===\n` +
+                 `viewport: ${window.innerWidth}×${window.innerHeight}\n` +
+                 `ua: ${navigator.userAgent}\n\n`;
+  const text = header + entries.map(e => `[${e.t}] ${e.level.toUpperCase().padEnd(5)} ${e.msg}`).join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    const b = panel.querySelector('#__dlog-copy');
+    const orig = b.textContent;
+    b.textContent = 'COPIED ✓'; b.style.background = '#7fae7d';
+    setTimeout(() => { b.textContent = orig; b.style.background = '#d97757'; }, 1400);
+  } catch (err) {
+    // fallback
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+  }
+}
+
+// capture console
+['log','info','warn','error','debug'].forEach(level => {
+  const orig = console[level].bind(console);
+  console[level] = (...args) => { add(level, args); orig(...args); };
+});
+
+// capture uncaught
+window.addEventListener('error', (e) => {
+  add('error', [`UNCAUGHT: ${e.message} at ${e.filename}:${e.lineno}:${e.colno}`]);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  add('error', ['UNHANDLED PROMISE: ' + (e.reason?.message || e.reason)]);
+});
+
+// expose
+window.__dlog = (...args) => add('log', args);
+window.__dwarn = (...args) => add('warn', args);
+window.__derr = (...args) => add('error', args);
+
+// keyboard shortcut: Ctrl/Cmd+`
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === '`') { toggle(); e.preventDefault(); }
+});
+
+// initial hello
+setTimeout(() => add('info', ['debug logger ready — Ctrl+` to toggle']), 0);
+
+})();

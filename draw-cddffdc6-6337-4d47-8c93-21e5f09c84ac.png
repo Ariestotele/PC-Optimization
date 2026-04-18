@@ -1,0 +1,15 @@
+<!-- Shared nav markup — copy into each page, set data-active="hub|tracker|threed|diagram" -->
+<nav class="suite-nav">
+  <a class="brand" href="index.html">
+    <span class="glyph"></span>
+    PC.SETUP
+    <span class="sub">// i5-13600KF · 7900 XTX · Lancool III</span>
+  </a>
+  <div class="links">
+    <a href="index.html" data-nav="hub">Overview</a>
+    <a href="tracker.html" data-nav="tracker">Tracker</a>
+    <a href="build3d.html" data-nav="threed">3D View</a>
+    <a href="diagram.html" data-nav="diagram">Diagram</a>
+  </div>
+  <div class="meta" id="navMeta">ABU DHABI · 220V/50Hz</div>
+</nav>

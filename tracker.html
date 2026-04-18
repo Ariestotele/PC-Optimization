@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Technical Integration Diagram · PC.SETUP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared/suite.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+
+  .stage {
+    height: calc(100vh - 48px);
+    display: grid;
+    grid-template-columns: 260px 1fr 320px;
+  }
+
+  /* ---------- Left: layer toggles ---------- */
+  .layer-pane {
+    background: var(--bg-1);
+    border-right: 1px solid var(--line);
+    padding: 18px 16px;
+    overflow-y: auto;
+    display: flex; flex-direction: column; gap: 20px;
+  }
+
+  .section-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--fg-2);
+    margin-bottom: 8px;
+  }
+
+  .layer-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-2);
+    cursor: pointer;
+    transition: all 120ms;
+    user-select: none;
+  }
+  .layer-row:hover { background: var(--bg-3); border-color: var(--line-2); }
+  .layer-row.active { background: var(--accent-wash); border-color: var(--accent-dim); }
+
+  .swatch {
+    width: 18px; height: 18px; border-radius: 3px;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .swatch::after {
+    content: ''; position: absolute; inset: 0;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 3px;
+  }
+  .layer-row .meta {
+    flex: 1; min-width: 0;
+  }
+  .layer-row .meta .name {
+    font-size: 12px; font-weight: 500; color: var(--fg-0);
+  }
+  .layer-row .meta .sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--fg-2);
+    margin-top: 1px;
+  }
+  .layer-row .count {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--fg-2);
+    padding: 1px 5px; border-radius: 2px; background: var(--bg-1);
+    border: 1px solid var(--line);
+  }
+  .layer-row.active .count { color: var(--accent); border-color: var(--accent-dim); }
+
+  /* ---------- Center: diagram canvas ---------- */
+  .diag-wrap {
+    position: relative;
+    background:
+      radial-gradient(ellipse at 50% 30%, rgba(217,119,87,0.04) 0%, transparent 55%),
+      var(--bg-0);
+    overflow: hidden;
+  }
+  #diag-svg { width: 100%; height: 100%; display: block; }
+
+  /* Canvas overlay chrome */
+  .canvas-chrome {
+    position: absolute;
+    top: 12px; left: 12px;
+    display: flex; flex-direction: column; gap: 8px;
+    pointer-events: none;
+  }
+  .canvas-chrome .bar {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 10px;
+    background: rgba(17,20,24,0.85);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--fg-1);
+    letter-spacing: 0.04em;
+    backdrop-filter: blur(6px);
+    pointer-events: auto;
+  }
+  .canvas-chrome .bar .k { color: var(--fg-2); }
+  .canvas-chrome .bar .dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
+    box-shadow: 0 0 6px var(--ok);
+  }
+
+  .zoom-ctrl {
+    position: absolute;
+    bottom: 16px; left: 16px;
+    display: flex; gap: 4px;
+    background: rgba(17,20,24,0.9);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 3px;
+    backdrop-filter: blur(6px);
+  }
+  .zoom-ctrl button {
+    width: 28px; height: 24px;
+    background: transparent;
+    border: none;
+    color: var(--fg-1);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    border-radius: 2px;
+  }
+  .zoom-ctrl button:hover { background: var(--bg-3); color: var(--fg-0); }
+  .zoom-ctrl .z-label {
+    padding: 0 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--fg-2);
+    display: flex; align-items: center;
+    min-width: 44px; justify-content: center;
+  }
+
+  /* SVG node styling */
+  .node rect, .node path.body {
+    fill: var(--bg-2);
+    stroke: var(--line-2);
+    stroke-width: 1;
+  }
+  .node.highlighted rect, .node.highlighted path.body {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+  .node text.label {
+    fill: var(--fg-0);
+    font-family: 'Inter', sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .node text.sublabel {
+    fill: var(--fg-2);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+  .node text.meter {
+    fill: var(--fg-1);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+  }
+  .node.clickable { cursor: pointer; }
+  .node.clickable:hover rect, .node.clickable:hover path.body { fill: var(--bg-3); }
+
+  .port {
+    fill: var(--bg-0);
+    stroke: var(--line-2);
+    stroke-width: 0.8;
+  }
+  .port-label {
+    fill: var(--fg-2);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8px;
+    letter-spacing: 0.03em;
+  }
+
+  /* Edges per layer — colors set via CSS class */
+  .edge { fill: none; stroke-width: 1.5; }
+  .edge-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    paint-order: stroke;
+    stroke: var(--bg-0);
+    stroke-width: 3;
+    stroke-linejoin: round;
+  }
+
+  .layer-power    .edge { stroke: #d4a24a; }
+  .layer-power    .edge-label { fill: #d4a24a; }
+  .layer-data     .edge { stroke: #6b8fa8; }
+  .layer-data     .edge-label { fill: #6b8fa8; }
+  .layer-thermal  .edge { stroke: #c9665a; }
+  .layer-thermal  .edge-label { fill: #c9665a; }
+  .layer-display  .edge { stroke: #a88fc9; }
+  .layer-display  .edge-label { fill: #a88fc9; }
+  .layer-network  .edge { stroke: #7fae7d; }
+  .layer-network  .edge-label { fill: #7fae7d; }
+
+  .layer { transition: opacity 200ms; }
+  .layer.off { opacity: 0.08; pointer-events: none; }
+
+  /* In edit mode, EVERYTHING stays visible (dimmed) so nothing disappears */
+  body.edit-mode .layer.off { opacity: 0.35 !important; pointer-events: auto !important; }
+  body.edit-mode .node { opacity: 1 !important; }
+
+  /* Edit mode: highlight nodes as draggable */
+  body.edit-mode .node { cursor: move; }
+  body.edit-mode .node:hover > rect:first-of-type {
+    stroke: var(--warn) !important; stroke-width: 2 !important;
+    filter: drop-shadow(0 0 8px var(--warn));
+  }
+
+  /* ---- Edit-mode bottom panel: edges table ---- */
+  .edit-tray {
+    position: absolute;
+    left: 12px; right: 12px; bottom: 12px;
+    max-height: 42vh;
+    background: rgba(17,20,24,0.96);
+    border: 1px solid var(--warn);
+    border-radius: var(--radius);
+    backdrop-filter: blur(8px);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+    z-index: 40;
+  }
+  body.edit-mode .edit-tray { display: flex; }
+  .edit-tray .head {
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-1);
+  }
+  .edit-tray .head .title {
+    font: 600 10px/1 'JetBrains Mono', monospace;
+    letter-spacing: 0.14em;
+    color: var(--warn);
+    text-transform: uppercase;
+  }
+  .edit-tray .head .tabs {
+    display: flex; gap: 2px;
+    margin-left: 8px;
+  }
+  .edit-tray .head .tab {
+    padding: 4px 10px;
+    font: 500 10px/1 'JetBrains Mono', monospace;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: transparent;
+    color: var(--fg-2);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .edit-tray .head .tab.active {
+    background: var(--accent-wash);
+    color: var(--accent);
+    border-color: var(--accent-dim);
+  }
+  .edit-tray .head .spacer { flex: 1; }
+  .edit-tray .head .mini-btn {
+    padding: 4px 8px;
+    font: 600 10px/1 'JetBrains Mono', monospace;
+    letter-spacing: 0.08em;
+    background: var(--bg-2); color: var(--fg-0);
+    border: 1px solid var(--line); border-radius: 3px;
+    cursor: pointer;
+  }
+  .edit-tray .head .mini-btn.warn {
+    background: var(--warn); color: #1a0d08; border-color: var(--warn);
+  }
+  .edit-tray .head .mini-btn:hover { background: var(--bg-3); }
+  .edit-tray .body {
+    flex: 1; overflow: auto;
+    padding: 4px 0;
+  }
+
+  .edge-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font: 11px/1.35 'JetBrains Mono', monospace;
+  }
+  .edge-tbl th {
+    position: sticky; top: 0;
+    background: var(--bg-1);
+    text-align: left;
+    padding: 6px 10px;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-2);
+    border-bottom: 1px solid var(--line);
+    z-index: 1;
+  }
+  .edge-tbl td {
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--line);
+    color: var(--fg-1);
+    vertical-align: middle;
+  }
+  .edge-tbl tr:hover td { background: var(--bg-2); }
+  .edge-tbl select,
+  .edge-tbl input[type=text] {
+    background: var(--bg-0);
+    border: 1px solid var(--line);
+    color: var(--fg-0);
+    font: 10px 'JetBrains Mono', monospace;
+    padding: 3px 6px;
+    border-radius: 2px;
+    max-width: 100%;
+  }
+  .edge-tbl select:focus, .edge-tbl input:focus {
+    outline: none; border-color: var(--accent);
+  }
+  .edge-tbl .layer-dot {
+    display: inline-block;
+    width: 8px; height: 8px; border-radius: 2px;
+    vertical-align: middle;
+    margin-right: 4px;
+  }
+  .edge-tbl .del {
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--fg-2);
+    padding: 2px 6px;
+    border-radius: 2px;
+    font: 10px 'JetBrains Mono', monospace;
+    cursor: pointer;
+  }
+  .edge-tbl .del:hover { background: var(--danger); color: #fff; border-color: var(--danger); }
+
+  .node-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font: 11px/1.35 'JetBrains Mono', monospace;
+  }
+  .node-tbl th {
+    position: sticky; top: 0;
+    background: var(--bg-1);
+    text-align: left;
+    padding: 6px 10px;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .node-tbl td {
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--line);
+    color: var(--fg-1);
+  }
+  .node-tbl tr:hover td { background: var(--bg-2); }
+  .node-tbl input[type=text] {
+    background: var(--bg-0);
+    border: 1px solid var(--line);
+    color: var(--fg-0);
+    font: 10px 'JetBrains Mono', monospace;
+    padding: 3px 6px;
+    border-radius: 2px;
+    width: 100%;
+  }
+  .node-tbl input:focus { outline: none; border-color: var(--accent); }
+  .node-tbl .id-cell { color: var(--fg-3); font-size: 10px; width: 70px; }
+  .node-tbl .cat-cell { color: var(--fg-2); font-size: 10px; width: 110px; }
+
+  .chamber-tbl td, .chamber-tbl th {
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .chamber-tbl { width: 100%; border-collapse: collapse; font: 10px 'JetBrains Mono', monospace; }
+  .chamber-tbl th { background: var(--bg-1); color: var(--fg-2); font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; font-size: 9px; text-align:left; }
+  .chamber-tbl input {
+    background: var(--bg-0); border: 1px solid var(--line); color: var(--fg-0);
+    font: 10px 'JetBrains Mono', monospace; padding: 3px 6px; border-radius: 2px; width: 100%;
+  }
+
+  /* Inline editable name field in inspector */
+  .info-pane input.edit-name {
+    width: 100%;
+    background: var(--bg-0);
+    border: 1px solid var(--accent-dim);
+    color: var(--fg-0);
+    padding: 6px 8px;
+    border-radius: 3px;
+    font: 600 16px 'Inter', sans-serif;
+  }
+  .info-pane input.edit-part {
+    width: 100%;
+    background: var(--bg-0);
+    border: 1px solid var(--line);
+    color: var(--fg-1);
+    padding: 4px 6px;
+    border-radius: 2px;
+    font: 11px 'JetBrains Mono', monospace;
+    margin-top: 6px;
+  }
+  .info-pane .edit-hint {
+    margin: 6px 0 14px;
+    font: 9px 'JetBrains Mono', monospace;
+    letter-spacing: 0.1em;
+    color: var(--warn);
+    text-transform: uppercase;
+  }
+
+  /* Blocker overlay shown when something unexpected goes wrong */
+  .toast {
+    position: absolute;
+    top: 12px; left: 50%; transform: translateX(-50%);
+    padding: 8px 14px;
+    background: var(--bg-1);
+    border: 1px solid var(--ok);
+    color: var(--fg-0);
+    border-radius: var(--radius);
+    font: 500 11px 'JetBrains Mono', monospace;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0;
+    transition: opacity 200ms;
+    pointer-events: none;
+    z-index: 50;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+  }
+  .toast.show { opacity: 1; }
+  .toast.err { border-color: var(--danger); }
+
+  /* Draw-on animation */
+  .edge {
+    stroke-dasharray: var(--dash, 1000);
+    stroke-dashoffset: 0;
+  }
+
+  /* Frames / chamber bounds */
+  .chamber {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+  }
+  .chamber-label {
+    fill: var(--fg-3);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  /* ---------- Right: inspector ---------- */
+  .info-pane {
+    background: var(--bg-1);
+    border-left: 1px solid var(--line);
+    overflow-y: auto;
+    padding: 20px 22px;
+  }
+  .info-pane h2 {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 0 0 2px 0;
+    letter-spacing: -0.01em;
+  }
+  .info-pane .cat {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-2);
+    margin-bottom: 16px;
+  }
+
+  .specs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    margin-bottom: 14px;
+  }
+  .specs .k, .specs .v {
+    background: var(--bg-1);
+    padding: 7px 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+  }
+  .specs .k { color: var(--fg-2); letter-spacing: 0.03em; }
+  .specs .v { color: var(--fg-0); text-align: right; }
+
+  .conns {
+    display: flex; flex-direction: column; gap: 6px;
+    margin-top: 8px;
+  }
+  .conn {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 8px;
+    align-items: center;
+    padding: 7px 10px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+  }
+  .conn .pin { width: 8px; height: 8px; border-radius: 2px; }
+  .conn .txt { color: var(--fg-0); }
+  .conn .txt .to { color: var(--fg-2); }
+  .conn .spec { color: var(--fg-2); font-size: 9px; }
+
+  .notes {
+    margin-top: 16px;
+    padding: 12px 14px;
+    background: var(--accent-wash);
+    border-left: 2px solid var(--accent);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--fg-1);
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+  .notes b { color: var(--fg-0); }
+
+  .placeholder {
+    color: var(--fg-2);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .placeholder .hint {
+    margin-top: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--fg-3);
+    letter-spacing: 0.03em;
+  }
+
+  .legend-inline {
+    display: flex; flex-direction: column; gap: 4px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .legend-inline .row {
+    display: flex; align-items: center; gap: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--fg-1);
+  }
+  .legend-inline .bar-mini {
+    width: 20px; height: 2px; border-radius: 1px;
+  }
+</style>
+</head>
+<body>
+
+<nav class="suite-nav">
+  <a class="brand" href="index.html">
+    <span class="glyph"></span>
+    PC.SETUP
+    <span class="sub">// i5-13600KF · 7900 XTX · Lancool III</span>
+  </a>
+  <div class="links">
+    <a href="index.html">Overview</a>
+    <a href="tracker.html">Tracker</a>
+    <a href="build3d.html">3D View</a>
+    <a href="diagram.html" class="active">Diagram</a>
+  </div>
+  <div class="meta">SCHEMATIC · REV A · 2025-10</div>
+</nav>
+
+<div class="stage">
+
+  <!-- ============ LEFT PANEL: LAYERS ============ -->
+  <aside class="layer-pane">
+    <div>
+      <div class="section-title">Signal Layers</div>
+      <div id="layer-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+
+    <div>
+      <div class="section-title">View</div>
+      <label class="layer-row" style="cursor:pointer;">
+        <input type="checkbox" id="showLabels" checked style="accent-color: var(--accent);">
+        <div class="meta"><div class="name">Edge labels</div>
+          <div class="sub">W / Gbps / dB</div></div>
+      </label>
+      <label class="layer-row" style="cursor:pointer; margin-top: 6px;">
+        <input type="checkbox" id="showMeters" checked style="accent-color: var(--accent);">
+        <div class="meta"><div class="name">Component meters</div>
+          <div class="sub">Live load bars</div></div>
+      </label>
+      <label class="layer-row" style="cursor:pointer; margin-top: 6px;">
+        <input type="checkbox" id="showChambers" checked style="accent-color: var(--accent);">
+        <div class="meta"><div class="name">Case chambers</div>
+          <div class="sub">Main / back / PSU shroud</div></div>
+      </label>
+      <label class="layer-row" style="cursor:pointer; margin-top: 6px;">
+        <input type="checkbox" id="editMode" style="accent-color: var(--warn);">
+        <div class="meta"><div class="name" style="color: var(--warn);">Edit mode</div>
+          <div class="sub">Drag components · saves to localStorage</div></div>
+      </label>
+      <button id="exportLayout" style="margin-top: 8px; width:100%; background: var(--warn); color:#1a0d08; border:none; padding:6px 10px; border-radius:3px; font: 10px 'JetBrains Mono', monospace; letter-spacing:0.06em; cursor:pointer; font-weight:600;">EXPORT LAYOUT</button>
+      <button id="resetLayout" style="margin-top: 6px; width:100%; background: transparent; color: var(--fg-2); border:1px solid var(--line); padding:6px 10px; border-radius:3px; font: 10px 'JetBrains Mono', monospace; letter-spacing:0.06em; cursor:pointer;">RESET POSITIONS</button>
+    </div>
+
+    <div>
+      <div class="section-title">Tools</div>
+      <button class="btn ghost" id="btn-all" style="width:100%; justify-content:center;">All layers on</button>
+      <button class="btn ghost" id="btn-none" style="width:100%; justify-content:center; margin-top:4px;">All layers off</button>
+      <button class="btn ghost" id="btn-print" style="width:100%; justify-content:center; margin-top:4px;">Print / PDF</button>
+    </div>
+
+    <div style="margin-top:auto; padding-top:12px; border-top: 1px solid var(--line);">
+      <div class="section-title" style="margin-bottom:4px;">Reading this diagram</div>
+      <div style="font-size:11px; color: var(--fg-2); line-height:1.5;">
+        Rectangles are components — top-left has the role, right-side has the part #. Ports on the border mark real connectors. Toggle a layer to isolate one concern at a time (e.g. start with <b style="color:var(--fg-1);">Power</b> to verify the PSU can feed everything).
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============ CENTER: SVG DIAGRAM ============ -->
+  <div class="diag-wrap" id="diag-wrap">
+    <div class="canvas-chrome">
+      <div class="bar">
+        <span class="dot"></span>
+        <span class="k">BUILD</span>
+        <span>i5-13600KF · 7900 XTX · B660-PLUS D4</span>
+      </div>
+      <div class="bar">
+        <span class="k">SCALE</span>
+        <span>1 : 1 logical · not to physical scale</span>
+      </div>
+    </div>
+
+    <svg id="diag-svg" viewBox="0 0 1600 1100" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <!-- arrowheads per layer -->
+        <marker id="arr-power" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#d4a24a"/>
+        </marker>
+        <marker id="arr-data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b8fa8"/>
+        </marker>
+        <marker id="arr-thermal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#c9665a"/>
+        </marker>
+        <marker id="arr-display" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#a88fc9"/>
+        </marker>
+        <marker id="arr-network" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#7fae7d"/>
+        </marker>
+
+        <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="0.6" fill="#1a1d22"/>
+        </pattern>
+      </defs>
+
+      <!-- dotted background grid -->
+      <rect x="0" y="0" width="1600" height="1100" fill="url(#dots)"/>
+
+      <!-- content groups will be injected by JS -->
+      <g id="g-chambers"></g>
+      <g id="g-nodes"></g>
+      <g id="g-layers"></g>
+    </svg>
+
+    <div class="zoom-ctrl">
+      <button id="z-out" title="Zoom out">−</button>
+      <div class="z-label" id="z-label">100%</div>
+      <button id="z-in" title="Zoom in">+</button>
+      <button id="z-fit" title="Fit" style="width:auto; padding: 0 8px;">Fit</button>
+    </div>
+
+    <!-- Edit-mode tray: names / connections / chambers editor -->
+    <div class="edit-tray" id="edit-tray">
+      <div class="head">
+        <div class="title">⚙ EDIT</div>
+        <div class="tabs">
+          <button class="tab active" data-tab="nodes">Components</button>
+          <button class="tab" data-tab="edges">Connections</button>
+          <button class="tab" data-tab="chambers">Chambers</button>
+        </div>
+        <div class="spacer"></div>
+        <button class="mini-btn" id="btn-add-edge">+ Add connection</button>
+        <button class="mini-btn" id="btn-export-data">Export data</button>
+        <button class="mini-btn" id="btn-tray-min" title="Minimize">—</button>
+      </div>
+      <div class="body">
+        <div id="tray-nodes" class="tab-pane"></div>
+        <div id="tray-edges" class="tab-pane" style="display:none;"></div>
+        <div id="tray-chambers" class="tab-pane" style="display:none;"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <!-- ============ RIGHT: INSPECTOR ============ -->
+  <aside class="info-pane" id="info-pane">
+    <div class="placeholder" id="info-empty">
+      <div class="cat" style="margin-bottom:6px;">INSPECTOR</div>
+      <div>Click any component in the diagram to see its ports, connections, and integration notes.</div>
+      <div class="hint">TIP: Start with the PSU. Verify it feeds the CPU (EPS), GPU (12V‑2x6), and motherboard (24‑pin) before worrying about anything else.</div>
+
+      <div class="legend-inline">
+        <div class="row"><span class="bar-mini" style="background:#d4a24a;"></span>Power  · W drawn</div>
+        <div class="row"><span class="bar-mini" style="background:#6b8fa8;"></span>Data   · Gbps / lanes</div>
+        <div class="row"><span class="bar-mini" style="background:#c9665a;"></span>Thermal· airflow / coolant</div>
+        <div class="row"><span class="bar-mini" style="background:#a88fc9;"></span>Display· signal out</div>
+        <div class="row"><span class="bar-mini" style="background:#7fae7d;"></span>Network· Wi-Fi / Ethernet</div>
+      </div>
+    </div>
+    <div id="info-detail" style="display:none;"></div>
+  </aside>
+</div>
+
+<script src="shared/debug-logger.js?v=2"></script>
+<script src="diagram.app.js?v=10"></script>
+</body>
+</html>
